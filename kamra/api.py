@@ -4163,7 +4163,13 @@ def _checkout_projection(names: list) -> dict:
 		frappe.log_error(title="Kamra: check-out balance projection")
 		return {}
 	finally:
-		db.rollback(save_point=sp)
+		try:
+			db.rollback(save_point=sp)
+		except Exception:
+			# a deadlock / lock timeout inside the projection makes InnoDB
+			# roll back the whole transaction, savepoint included - undo
+			# everything so nothing of the projection can be kept
+			db.rollback()
 		for q, fns in zip(queues, saved):
 			q._functions.clear()
 			q._functions.extend(fns)

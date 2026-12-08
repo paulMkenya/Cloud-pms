@@ -66,6 +66,7 @@ const ReportsHub = lazy(() => import("./screens/ReportsHub"))
 const Campaigns = lazy(() => import("./screens/Campaigns"))
 const Reviews = lazy(() => import("./screens/Reviews"))
 const GuestsToRecord = lazy(() => import("./screens/GuestsToRecord"))
+const PastStay = lazy(() => import("./screens/PastStay"))
 const AllPropertiesToday = lazy(() => import("./screens/AllPropertiesToday"))
 const HostsCommission = lazy(() => import("./screens/HostsCommission"))
 const InHouse = lazy(() => import("./screens/InHouse"))
@@ -380,6 +381,7 @@ export default function App() {
           <Route path="campaigns" element={<Campaigns />} />
           <Route path="reviews" element={<Reviews />} />
           <Route path="guests-to-record" element={<GuestsToRecord />} />
+          <Route path="past-stay" element={<PastStay />} />
           <Route path="hosts-commission" element={<HostsCommission />} />
           <Route path="reports/flash" element={<Reports initialTab="flash" />} />
           <Route path="reports/custom" element={<Reports />} />

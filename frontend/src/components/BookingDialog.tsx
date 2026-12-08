@@ -1681,6 +1681,30 @@ export function BookingDialog(props: {
                         {t("That date has already passed.")}
                       </p>
                     )}
+                    {!walkIn && (
+                      <button
+                        type="button"
+                        className="mt-1 text-start text-xs font-medium text-brand-700 hover:underline"
+                        onClick={() => {
+                          // the guest already stayed (or is in the house): the past-stay screen,
+                          // carrying over what was typed
+                          const q = new URLSearchParams()
+                          if (form.guest_name) q.set("guest_name", form.guest_name)
+                          if (form.phone) q.set("phone", form.phone)
+                          if (pastCheckIn && form.check_in_date) {
+                            q.set("check_in", form.check_in_date)
+                            q.set("check_out", shiftDate(form.check_in_date, Math.max(1, form.nights)))
+                          }
+                          if (props.initial.room) q.set("room", props.initial.room)
+                          q.set("adults", String(form.adults))
+                          if (form.children) q.set("children", String(form.children))
+                          props.onClose()
+                          navigate(`/past-stay?${q}`)
+                        }}
+                      >
+                        {pastCheckIn ? t("Guest already stayed? Record a past stay") : t("Past stay?")}
+                      </button>
+                    )}
                   </Field>
                   {dayUse ? (
                     /* Two time inputs need two columns - a single cell overflows

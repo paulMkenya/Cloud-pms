@@ -31,6 +31,10 @@ const MODES = ["M-Pesa", "Cash", "Bank Transfer", "Card"]
 
 const fmt = (d: string) =>
   new Date(d + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })
+const todayIso = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${`${d.getMonth() + 1}`.padStart(2, "0")}-${`${d.getDate()}`.padStart(2, "0")}`
+}
 const nightsBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000)
 
 export default function GuestsToRecord() {
@@ -143,7 +147,11 @@ function AddGuest({ stay, onCancel, onDone }: { stay: UnrecordedStay; onCancel: 
     setBusy(true)
     setError(null)
     try {
-      const res = await call<{ reservation: string; balance?: number }>("kamra.api.record_stay", {
+      // a stay that started before today: the engine refuses a past
+      // check-in, so it goes in as a past stay (checked in, nothing sent)
+      const past = f.check_in < todayIso()
+      const res = await call<{ reservation: string; balance?: number }>(past
+        ? "cloudtrade_hospitality.past_stay.record_past_stay" : "kamra.api.record_stay", {
         property: stay.property, room: f.room,
         check_in_date: f.check_in, check_out_date: f.check_out,
         guest_name: f.guest_name.trim(), phone: f.phone.trim() || undefined,
@@ -151,8 +159,11 @@ function AddGuest({ stay, onCancel, onDone }: { stay: UnrecordedStay; onCancel: 
         booked_via: via === "Airbnb" ? stay.channel : "Direct",
         ...(via === "Airbnb"
           ? { ota_total: Number(f.ota_total), ota_ref: f.ota_ref.trim() || undefined }
-          : { rate_per_night: Number(f.rate), deposit: Number(f.deposit) || 0,
-              deposit_mode: f.deposit_mode, deposit_ref: f.deposit_ref.trim() || undefined }),
+          : past
+            ? { rate_per_night: Number(f.rate), paid: Number(f.deposit) || 0,
+                paid_mode: f.deposit_mode, paid_ref: f.deposit_ref.trim() || undefined }
+            : { rate_per_night: Number(f.rate), deposit: Number(f.deposit) || 0,
+                deposit_mode: f.deposit_mode, deposit_ref: f.deposit_ref.trim() || undefined }),
       })
       onDone(`${t("Booked")} ${res.reservation}` + (res.balance ? ` · ${t("balance")} ${res.balance.toLocaleString()}` : ""))
     } catch (e) {

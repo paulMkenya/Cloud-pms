@@ -4,6 +4,7 @@ import {
   BarChart3,
   BedDouble,
   CalendarDays,
+  History,
   LogIn,
   LogOut,
   Plus,
@@ -42,6 +43,8 @@ export default function QuickActions(props: {
   const actions: Action[] = [
     { label: t("New booking"), icon: Plus, onClick: props.onNewBooking, roles: DESK,
       tone: "bg-brand-600 text-white" },
+    { label: t("Past stay"), icon: History, to: "/past-stay", roles: DESK,
+      tone: "bg-zinc-100 text-zinc-700" },
     { label: t("Check in"), icon: LogIn, to: "/in-house?tab=arrivals", roles: DESK,
       tone: "bg-emerald-50 text-emerald-700", badge: props.arrivals },
     { label: t("Check out"), icon: LogOut, to: "/in-house?tab=departures", roles: DESK,
@@ -66,7 +69,7 @@ export default function QuickActions(props: {
   return (
     <nav
       aria-label={t("Quick actions")}
-      className="mb-6 grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-9 2xl:flex 2xl:flex-wrap"
+      className="mb-6 grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-10 2xl:flex 2xl:flex-wrap"
     >
       {shown.map((a) => {
         const body = (

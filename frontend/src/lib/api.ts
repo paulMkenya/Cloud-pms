@@ -500,6 +500,8 @@ export interface CalendarData {
 }
 
 export interface BookingOptions {
+  /** the property is one house sold whole: one booking at a time */
+  whole_house?: boolean
   room_types: {
     name: string
     room_type_name: string

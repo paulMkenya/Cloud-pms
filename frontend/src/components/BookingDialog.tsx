@@ -30,6 +30,7 @@ import { petChargeBasis } from "../lib/pets"
 import { useCashierAuth } from "../lib/cashierAuth"
 import DepositPanel, { type DepositState } from "./DepositPanel"
 import CheckInDialog from "./CheckInDialog"
+import { myProperties, type PropertyRow } from "../lib/api"
 import TillCard, { useTill } from "./TillCard"
 import FullTypeAlternatives from "./FullTypeAlternatives"
 
@@ -128,6 +129,7 @@ export function BookingDialog(props: {
     initial: {
       room_type?: string
       date?: string
+      guest?: string
       guest_name?: string
       phone?: string
       stays?: number
@@ -157,6 +159,25 @@ export function BookingDialog(props: {
   } | null>(
     null,
   )
+  // after a booking: the guest may want another house too (whole-house
+  // properties can't take a second unit, so it's booked at another property)
+  const [otherHouses, setOtherHouses] = useState<PropertyRow[]>([])
+  const [nextHouse, setNextHouse] = useState("")
+  useEffect(() => {
+    if (!done || done.walkIn || done.waitlist || done.inquiry || !props.onSwitchProperty) return
+    let live = true
+    myProperties()
+      .then((rows) => {
+        if (!live) return
+        const others = rows.filter((r) => r.name !== getCurrentProperty())
+        setOtherHouses(others)
+        setNextHouse((cur) => cur || others[0]?.name || "")
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [done?.ref])
   /** a deferred walk-in: the guided check-in is open for it */
   const [guidedCheckIn, setGuidedCheckIn] = useState<string | null>(null)
   const [walkInCheckedIn, setWalkInCheckedIn] = useState(false)
@@ -1243,6 +1264,48 @@ export function BookingDialog(props: {
                 </Button>
               )}
             </div>
+
+            {otherHouses.length > 0 && !done.walkIn && !done.waitlist && !done.inquiry && props.onSwitchProperty && (
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-5 py-4">
+                <p className="text-sm font-semibold text-zinc-800">{t("Same guest needs another house?")}</p>
+                <p className="mt-0.5 text-xs text-zinc-500">
+                  {t("Opens a new booking there with this guest, the same dates and party already filled in.")}
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <select
+                    className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm"
+                    value={nextHouse}
+                    onChange={(e) => setNextHouse(e.target.value)}
+                    aria-label={t("Another house")}
+                  >
+                    {otherHouses.map((h) => (
+                      <option key={h.name} value={h.name}>
+                        {h.property_name}
+                        {h.city ? ` · ${h.city}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    variant="outline"
+                    disabled={!nextHouse}
+                    onClick={() =>
+                      props.onSwitchProperty!(nextHouse, {
+                        date: form.check_in_date,
+                        stays: form.nights,
+                        adults: form.adults,
+                        children: form.children,
+                        guest: profile?.name,
+                        guest_name: form.guest_name || undefined,
+                        phone: form.phone || undefined,
+                      })
+                    }
+                  >
+                    <Plus className="size-4" aria-hidden />
+                    {t("Book another house")}
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain lg:flex-row lg:overflow-hidden">
@@ -2193,7 +2256,12 @@ export function BookingDialog(props: {
                   )
                 })}
 
-                {!dayUse && <button
+                {!dayUse && options?.whole_house && (
+                  <p className="text-xs text-zinc-500">
+                    {t("This property is one house - only one booking at a time. For a second house for this guest, book this one first, then pick \"Book another house\" on the next screen.")}
+                  </p>
+                )}
+                {!dayUse && !options?.whole_house && <button
                   type="button"
                   className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-600 hover:border-brand-500 hover:bg-brand-50/40 hover:text-brand-800"
                   onClick={() =>

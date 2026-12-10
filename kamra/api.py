@@ -7017,7 +7017,15 @@ def booking_options(property: str):
 		"ota_commission": channel_commission_pcts(),
 		# who may type a night's price on the booking screen (night_prices)
 		"can_set_rate": _can_set_rate(),
+		# one house sold whole (kv whole_house_lockout): a second unit here can never
+		# be booked alongside the first, so the form offers "another house" instead
+		"whole_house": _whole_house(property),
 	}
+
+
+def _whole_house(property: str) -> bool:
+	from kamra.kamra.doctype.reservation.reservation import is_whole_house
+	return is_whole_house(property)
 
 
 def _refuse_taken_ota_ref(property: str, ota_ref: str | None,

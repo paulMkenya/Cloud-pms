@@ -303,6 +303,10 @@ function PropertyChooser({
   }, [t])
   const cities = [...new Set(properties.map((p) => p.city).filter((c): c is string => !!c))].sort()
   const city = cities.includes(citySel) ? citySel : ""
+  const cityLabel = (c: string) => {
+    const st = properties.find((p) => p.city === c)?.state
+    return st && st !== c ? `${c} - ${st}` : c
+  }
   const bedSizes = [...new Set(properties.flatMap((p) => p.bedrooms ?? []))].sort((a, b) => a - b)
   const shownProps = properties.filter(
     (p) =>
@@ -387,20 +391,31 @@ function PropertyChooser({
             </button>
           )}
         </form>
-        {(cities.length > 1 || bedSizes.length > 0) && (
-          /* phones: two equal columns, label above its dropdown; from sm up
-             the old single inline row (label, dropdown, label, dropdown) */
-          <div className={`mt-4 grid gap-3 sm:mt-6 sm:flex sm:flex-wrap sm:items-center sm:gap-2 ${cities.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
-            {cities.length > 1 && (
-              <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
-                <label htmlFor="city-filter" className="text-xs font-medium text-zinc-500 sm:text-sm sm:font-normal">{t("Location")}</label>
-                <select id="city-filter" value={city} onChange={(e) => setCitySel(e.target.value)}
-                  className="w-full min-w-0 truncate rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm focus:outline-2 focus:outline-offset-1 focus:outline-brand-600 max-sm:min-h-11 sm:w-auto">
-                  <option value="">{t("All locations")}</option>
-                  {cities.map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-              </div>
-            )}
+        {/* city tabs: the guest sees only that city's homes */}
+        {cities.length > 1 && (
+          <div className="mt-4 sm:mt-6">
+            <div role="group" aria-label={t("Location")} className="flex flex-wrap gap-2">
+              {["", ...cities].map((c) => (
+                <button
+                  key={c || "all"}
+                  type="button"
+                  aria-pressed={city === c}
+                  onClick={() => setCitySel(c)}
+                  className={`rounded-full border px-4 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 max-sm:min-h-11 ${
+                    city === c ? "border-brand-700 bg-brand-700 text-white" : "border-zinc-300 bg-white text-zinc-700 hover:border-zinc-400"
+                  }`}
+                >
+                  {c ? cityLabel(c) : t("All")}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-sm font-semibold text-brand-700 empty:hidden" aria-live="polite">
+              {city ? t("Homes in {city}", { city: cityLabel(city) }) : ""}
+            </p>
+          </div>
+        )}
+        {bedSizes.length > 0 && (
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
             <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
             <label htmlFor="size-filter" className="text-xs font-medium text-zinc-500 sm:text-sm sm:font-normal">{t("Size")}</label>
             <select id="size-filter" value={size === null ? "" : String(size)}

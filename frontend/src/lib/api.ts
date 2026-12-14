@@ -2116,6 +2116,31 @@ export async function amendStayConfirmed(
   return amendStay(reservation, check_in_date, check_out_date, p.needs_confirmation ? 1 : 0)
 }
 
+/** Extend a stay to a later check-out; by default the guest is asked to
+ * pay what the stay now owes (kamra_stay_extended hook: WhatsApp / email). */
+export interface ExtendStayResult {
+  nights: number
+  extra_nights: number
+  check_out_date: string
+  amount_after_tax: number
+  paid: number
+  due: number
+  request: { sent: string[]; email?: string | null; link?: string | null; amount: number; error?: string; reason?: string | null } | null
+}
+
+export const extendStay = (
+  reservation: string,
+  check_out_date: string,
+  confirm_price: number,
+  request_payment: boolean,
+) =>
+  call<ExtendStayResult>("kamra.api.extend_stay", {
+    reservation,
+    check_out_date,
+    confirm_price,
+    request_payment: request_payment ? 1 : 0,
+  })
+
 export const setLateArrival = (reservation: string, late_arrival: boolean, eta?: string) =>
   call<{ ok: boolean }>("kamra.api.set_late_arrival", {
     reservation,

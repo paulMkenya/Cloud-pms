@@ -19,7 +19,9 @@ import {
 import {
   acceptBookingRequest,
   amendStayConfirmed,
+  amendStayPreview,
   call,
+  extendStay,
   declineBookingRequest,
   idDocumentImage,
   promoteWaitlist,
@@ -237,6 +239,8 @@ export default function ReservationDetail({
   // background refresh never wipes what staff are typing
   const [ci, setCi] = useState("")
   const [co, setCo] = useState("")
+  const [askPay, setAskPay] = useState(true)
+  const [extendNote, setExtendNote] = useState<string | null>(null)
   const savedCi = d?.check_in_date
   const savedCo = d?.check_out_date
   useEffect(() => {
@@ -303,6 +307,40 @@ export default function ReservationDetail({
     )
 
   const datesChanged = ci !== d.check_in_date || co !== d.check_out_date
+  // only the check-out moves later: an extension, with a payment request
+  const extending = datesChanged && ci === d.check_in_date && co > d.check_out_date
+    && (d.status === "Checked In" || d.status === "Confirmed")
+
+  function extend() {
+    act(async () => {
+      setExtendNote(null)
+      const p = await amendStayPreview(name, ci, co)
+      const paid = Number(money.paid ?? 0)
+      const due = Math.max(0, Math.round((p.new_amount - paid) * 100) / 100)
+      const msg =
+        translate("Extend the stay to {v0}? New total {v1} (was {v2}), paid {v3}.", {
+          v0: co, v1: inr(p.new_amount), v2: inr(p.current_amount), v3: inr(paid),
+        }) +
+        (askPay && due >= 1
+          ? " " + translate("The guest gets a payment link for {v0} on WhatsApp (and email if on file).", { v0: inr(due) })
+          : "")
+      if (!window.confirm(msg)) return
+      const r = await extendStay(name, co, p.needs_confirmation ? 1 : 0, askPay)
+      const req = r.request
+      setExtendNote(
+        translate("Extended to {v0}.", { v0: r.check_out_date }) + " " +
+          (req && req.sent && req.sent.length
+            ? translate("Payment request for {v0} sent by {v1}.", { v0: inr(req.amount), v1: req.sent.join(", ") })
+            : req && req.link
+              ? translate("Send the guest this payment link: {v0}", { v0: req.link })
+              : req && (req.error || req.reason)
+                ? translate("The payment request was not sent: {v0}", { v0: String(req.error || req.reason) })
+                : r.due >= 1
+                  ? translate("Balance {v0} - no request sent.", { v0: inr(r.due) })
+                  : translate("Nothing more to pay.")),
+      )
+    })
+  }
   const money = d.money
 
   return (
@@ -445,7 +483,21 @@ export default function ReservationDetail({
               />
             </label>
           </div>
-          {datesChanged && d.actions.can_amend && (
+          {extending && d.actions.can_amend && (
+            <div className="mt-3 space-y-2">
+              <label className="flex items-center gap-2 text-sm text-zinc-700">
+                <input type="checkbox" checked={askPay} onChange={(e) => setAskPay(e.target.checked)} />
+                {translate("Send the guest a payment request")}
+              </label>
+              <Button disabled={busy} onClick={extend}>
+                {busy ? translate("Updating…") : translate("Extend stay")}
+              </Button>
+            </div>
+          )}
+          {extendNote && (
+            <p className="mt-3 break-words rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">{extendNote}</p>
+          )}
+          {datesChanged && !extending && d.actions.can_amend && (
             <Button
               className="mt-3"
               disabled={busy}

@@ -6866,10 +6866,16 @@ def _amend_dates(doc, check_in_date: str, check_out_date: str,
 		frappe.throw("Only active reservations can be amended.")
 	# inside the free-cancellation window the stay is locked: the policy
 	# sells those last days on the understanding they are not given back,
-	# so dates cannot move either
+	# so dates cannot move either. Only nights given back count: a later
+	# check-out adds nights, and a guest in the house is out of this
+	# window altogether (an early departure has its own charge policy,
+	# kamra.checkout). Before, every in-house extension was refused here.
 	_free_days = cint(frappe.db.get_value(
 		"Property", doc.property, "free_cancel_days") or 0)
-	if _free_days and frappe.utils.date_diff(doc.check_in_date, nowdate()) < _free_days:
+	_gives_back = (getdate(check_in_date) != getdate(doc.check_in_date)
+	               or getdate(check_out_date) < getdate(doc.check_out_date))
+	if (_free_days and doc.status == "Confirmed" and _gives_back
+	        and frappe.utils.date_diff(doc.check_in_date, nowdate()) < _free_days):
 		frappe.throw(_("Dates are locked {0} days before arrival - inside "
 		               "the cancellation window the booking can only be "
 		               "cancelled.").format(_free_days))
@@ -6889,6 +6895,82 @@ def _amend_dates(doc, check_in_date: str, check_out_date: str,
 	return {"ok": True, "nights": doc.nights,
 	        "previous_amount": old_amount,
 	        "amount_after_tax": doc.amount_after_tax}
+
+
+def stay_paid(reservation: str) -> float:
+	"""What the guest has paid toward this stay: the Guest folios'
+	payments (security deposits are held apart, not stay money), else -
+	no folio yet - the advance taken at booking."""
+	row = frappe.db.sql(
+		"""SELECT COUNT(DISTINCT f.name) AS folios,
+		          COALESCE(SUM(CASE WHEN IFNULL(p.payment_kind, '') != 'Security Deposit'
+		                            THEN p.amount ELSE 0 END), 0) AS paid
+		   FROM `tabFolio` f LEFT JOIN `tabFolio Payment` p
+		     ON p.parent = f.name AND p.parenttype = 'Folio'
+		   WHERE f.reservation = %s AND f.folio_type = 'Guest'""",
+		reservation, as_dict=True)[0]
+	if cint(row.folios):
+		return round(flt(row.paid), 2)
+	return round(flt(frappe.db.get_value("Reservation", reservation, "advance_paid")), 2)
+
+
+@frappe.whitelist(methods=["POST"])
+@require_roles("Front Desk", "Kamra Agent")
+def extend_stay(reservation: str, check_out_date: str, confirm_price: int = 0,
+                request_payment: int = 1, amount: float | None = None) -> dict:
+	"""Extend a stay to a later check-out and, by default, ask the guest to
+	pay what the stay now owes (the new total less what was paid).
+
+	The dates go through the amend path (amend_stay): the night is priced
+	by the engine, the overlap guard refuses a unit that is taken, and a
+	changed total needs confirm_price=1 (call amend_stay_preview first).
+	The payment request goes to every `kamra_stay_extended` hook
+	(fn(reservation_doc, amount, previous_check_out) -> dict) - the tenant
+	app sends it to the guest; with no hook, a payment link for the amount
+	is returned for the desk to send. `amount` overrides what is asked."""
+	doc = frappe.get_doc("Reservation", reservation)
+	assert_property_access(doc.property)
+	if doc.status not in ("Confirmed", "Checked In"):
+		frappe.throw(_("Only a confirmed or in-house stay can be extended."))
+	new_out = getdate(check_out_date)
+	old_out = getdate(doc.check_out_date)
+	if new_out <= old_out:
+		frappe.throw(_("Pick a check-out after {0} to extend the stay.").format(
+			formatdate(old_out, "d MMM")))
+	old_amount = float(doc.amount_after_tax or 0)
+	_amend_dates(doc, str(doc.check_in_date), str(new_out), confirm_price,
+	             note=f"extended from {old_out}")
+	doc.reload()
+	total = float(doc.amount_after_tax or 0)
+	paid = stay_paid(doc.name)
+	due = max(0.0, round(total - paid, 2))
+	out = {"ok": True, "reservation": doc.name, "nights": doc.nights,
+	       "extra_nights": frappe.utils.date_diff(new_out, old_out),
+	       "check_out_date": str(new_out), "previous_amount": old_amount,
+	       "amount_after_tax": total, "paid": paid, "due": due,
+	       "request": None}
+	ask = round(flt(amount), 2) if flt(amount) > 0 else due
+	if not cint(request_payment) or ask < 1:
+		return out
+	hooks = frappe.get_hooks("kamra_stay_extended") or []
+	try:
+		if hooks:
+			for path in hooks:
+				out["request"] = frappe.get_attr(path)(doc, ask, str(old_out))
+		else:
+			from kamra.payments import create_payment_link
+			from kamra.folio import open_folio
+			link = create_payment_link(open_folio(doc), amount=ask,
+			                           purpose="Stay extension")
+			out["request"] = {"sent": [], "link": (link or {}).get("url"),
+			                  "amount": ask}
+	except Exception as e:
+		# the dates are changed either way: say the request failed, the
+		# desk can still send a link from the folio
+		frappe.log_error(frappe.get_traceback(), f"extend_stay request {doc.name}")
+		out["request"] = {"sent": [], "error": frappe.utils.strip_html(str(e))[:200],
+		                  "amount": ask}
+	return out
 
 
 @frappe.whitelist(methods=["POST"])

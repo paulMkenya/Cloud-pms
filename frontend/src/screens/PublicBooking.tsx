@@ -235,6 +235,22 @@ interface CatalogStay {
   too_small?: boolean
 }
 
+/** The footer credit: links to the site's own address when site_config
+ *  booking_footer_url is set, else to CloudTrade. */
+function FooterCredit({ text }: { text: string }) {
+  const [href, setHref] = useState("https://cloudtradesystems.com")
+  useEffect(() => {
+    let live = true
+    getSiteInfo().then((i) => live && i.footer_url && setHref(i.footer_url))
+    return () => { live = false }
+  }, [])
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="hover:text-zinc-600 hover:underline">
+      {text}
+    </a>
+  )
+}
+
 /** The booking homepage heading: the site's wide logo when one is set
  *  (site_config booking_logo) - its alt text is the heading, so screen
  *  readers and search engines still read it - else the heading as text.
@@ -1914,14 +1930,7 @@ export default function PublicBooking() {
             <div className="mt-12 flex flex-col items-center gap-3">
               <LanguageSwitcher className="md:hidden" />
               <p className="text-center text-xs text-zinc-400">
-                <a
-                  href="https://cloudtradesystems.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-zinc-600 hover:underline"
-                >
-                  {t("Powered by CloudTrade Systems")}
-                </a>
+                <FooterCredit text={t("Powered by CloudTrade Systems")} />
               </p>
             </div>
           </div>

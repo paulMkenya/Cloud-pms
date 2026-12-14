@@ -304,6 +304,9 @@ def site_info():
 		# "booking_logo", e.g. /files/brand-logo.png); without it the heading
 		# stays text
 		"booking_logo": (frappe.conf.get("booking_logo") or "").strip() or None,
+		# where the booking page's footer credit links to (site_config
+		# "booking_footer_url"); without it, the default credit link
+		"footer_url": (frappe.conf.get("booking_footer_url") or "").strip() or None,
 		**_brand(),
 	}
 

@@ -12,6 +12,8 @@ export type SiteInfo = {
   brand_logo?: string | null
   /** Wide logo shown instead of the booking homepage heading (site_config booking_logo). */
   booking_logo?: string | null
+  /** Footer credit link on the booking page (site_config booking_footer_url). */
+  footer_url?: string | null
   frappe_version?: string
 }
 

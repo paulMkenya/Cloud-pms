@@ -117,6 +117,8 @@ def send_offer(reservation: str, expires_hours: int | None = None,
 		res.offer_pay_to_confirm = 1 if int(pay_to_confirm or 0) else 0
 	default = DEFAULT_TTL_HOURS if res.get("offer_pay_to_confirm") \
 		else DEFAULT_REQUEST_TTL_HOURS
+	from kamra.settings import get_setting
+	default = int(get_setting(res.property, "offer_hours", default) or default)
 	hours = max(1, min(int(expires_hours or default), MAX_TTL_HOURS))
 	deadline = add_to_date(now_datetime(), hours=hours)
 	res.offer_expires_on = deadline
@@ -489,3 +491,31 @@ def respond_offer(token: str, accept: int):
 	frappe.db.commit()
 	return {"accepted": False, "reservation": res.name,
 	        "status": "Cancelled"}
+
+
+def expire_offers() -> int:
+	"""Scheduler: withdraw every Requested offer whose window passed, or
+	whose check-in date is already behind us, with no money received - the
+	same cancellation as a guest opening an expired link (_expire). Offers
+	with money on them are left for the desk. Returns how many closed."""
+	from frappe.utils import getdate, nowdate
+	from frappe.query_builder import DocType
+	R = DocType("Reservation")
+	now = now_datetime()
+	rows = (frappe.qb.from_(R).select(R.name)
+	        .where((R.status == "Requested") & R.offer_token.isnotnull()
+	               & ((R.offer_expires_on < now) | (R.check_in_date < getdate(nowdate()))))
+	        .limit(100).run(pluck=True))
+	done = 0
+	for name in rows:
+		try:
+			res = frappe.get_doc("Reservation", name)
+			if res.status != "Requested" or _money_received(res) > 0:
+				continue
+			_expire(res)
+			frappe.db.commit()  # nosemgrep: frappe-manual-commit -- scheduler job, one booking at a time
+			done += 1
+		except Exception:
+			frappe.db.rollback()
+			frappe.log_error(frappe.get_traceback(), f"offers.expire_offers {name}")
+	return done

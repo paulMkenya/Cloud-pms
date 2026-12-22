@@ -51,6 +51,8 @@ scheduler_events = {
 			"kamra.folio.nightly_audit_all_properties",
 			"kamra.housekeeping.escalate_overdue_tasks",
 			"kamra.reservation_state.expire_holds",
+			# booking offers the guest never answered (Settings > offer_hours)
+			"kamra.offers.expire_offers",
 			# group blocks past their cutoff give unpicked rooms back to sale
 			"kamra.group_blocks.release_expired_blocks",
 			"kamra.no_show.release_non_guaranteed_arrivals",

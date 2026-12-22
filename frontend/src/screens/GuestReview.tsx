@@ -29,6 +29,7 @@ export default function GuestReview() {
   const [hover, setHover] = useState(0)
   const [headline, setHeadline] = useState("")
   const [comment, setComment] = useState("")
+  const [privateNote, setPrivateNote] = useState("")
   const [name, setName] = useState("")
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
@@ -53,6 +54,7 @@ export default function GuestReview() {
     try {
       await callGuest("cloudtrade_hospitality.reviews.submit_review", {
         token, rating, headline, comment, display_name: name,
+        private_feedback: privateNote,
       })
       setDone(true)
     } catch (e) {
@@ -158,6 +160,14 @@ export default function GuestReview() {
           maxLength={2000}
           value={comment}
           onChange={(e) => setComment(e.target.value)}
+        />
+        <textarea
+          className={inputCls}
+          rows={3}
+          placeholder={t("Private feedback or suggestions for the host - only the host sees this (optional)")}
+          maxLength={2000}
+          value={privateNote}
+          onChange={(e) => setPrivateNote(e.target.value)}
         />
         <input
           className={inputCls}

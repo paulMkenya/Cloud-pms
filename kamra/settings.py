@@ -207,6 +207,9 @@ MODULES: tuple[Module, ...] = (
 				  hint="Off: a website / WhatsApp booking holds nothing until its deposit is paid - "
 				       "the first guest to pay gets the dates, and an unpaid booking lapses after "
 				       "the hold time above (pay-to-confirm, like a desk offer)."),
+				S("offer_hours", "Booking offers stay open for", "number", 72, min=1, max=336, unit="h",
+				  hint="An offer the guest has not accepted (or paid, for pay-to-confirm) is withdrawn "
+				       "after this many hours - or once its check-in date has passed."),
 				S("sell_message", "Sell message", "textarea", store=P,
 				  hint="Shown in the booking dialog and used by the AI agent as its upsell prompt."),
 			)),

@@ -16,6 +16,7 @@ interface Review {
   rating: number | null
   headline: string | null
   comment: string | null
+  private_feedback?: string | null
   display_name: string | null
   external_url: string | null
   submitted_on: string | null
@@ -214,6 +215,11 @@ export default function Reviews() {
                       </div>
                       {r.headline && <p className="mt-1 text-sm font-medium text-zinc-800">{r.headline}</p>}
                       {r.comment && <p className="mt-1 text-sm text-zinc-600">{r.comment}</p>}
+                      {r.private_feedback && (
+                        <p className="mt-1 rounded-md bg-amber-50 px-2 py-1 text-sm text-amber-900">
+                          <span className="font-medium">{t("Private to host:")}</span> {r.private_feedback}
+                        </p>
+                      )}
                       <div className="mt-2 flex flex-wrap gap-2">
                         {r.external_url && (
                           <a href={r.external_url} target="_blank" rel="noopener noreferrer"

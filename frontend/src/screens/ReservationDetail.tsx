@@ -19,9 +19,9 @@ import {
 import {
   acceptBookingRequest,
   amendStayConfirmed,
-  amendStayPreview,
   call,
   extendStay,
+  extendStayPreview,
   declineBookingRequest,
   idDocumentImage,
   promoteWaitlist,
@@ -241,6 +241,11 @@ export default function ReservationDetail({
   const [co, setCo] = useState("")
   const [askPay, setAskPay] = useState(true)
   const [extendNote, setExtendNote] = useState<string | null>(null)
+  // price of each extra night: filled from the stay (its typed price, or the
+  // rate card) and editable - the desk types what was agreed with the guest
+  const [nightPrice, setNightPrice] = useState("")
+  const [nightPriceDirty, setNightPriceDirty] = useState(false)
+  const [nightPriceHint, setNightPriceHint] = useState<string | null>(null)
   const savedCi = d?.check_in_date
   const savedCo = d?.check_out_date
   useEffect(() => {
@@ -299,6 +304,25 @@ export default function ReservationDetail({
     }
   }
 
+  useEffect(() => {
+    const extendingNow = !!d && ci === d.check_in_date && !!co && co > d.check_out_date
+      && (d.status === "Checked In" || d.status === "Confirmed")
+    if (!extendingNow || nightPriceDirty) return
+    let live = true
+    extendStayPreview(name, co)
+      .then((p) => {
+        if (!live) return
+        setNightPrice(p.suggested_price ? String(Math.round(p.suggested_price)) : "")
+        setNightPriceHint(
+          p.priced_by_hand
+            ? translate("The price typed for this stay. Change it if the guest agreed another price.")
+            : translate("Rate card price. Type the price agreed with the guest to change it."),
+        )
+      })
+      .catch(() => live && setNightPriceHint(null))
+    return () => { live = false }
+  }, [d, ci, co, name, nightPriceDirty])
+
   if (!d)
     return (
       <p className="py-10 text-center text-sm text-zinc-400">
@@ -314,18 +338,23 @@ export default function ReservationDetail({
   function extend() {
     act(async () => {
       setExtendNote(null)
-      const p = await amendStayPreview(name, ci, co)
-      const paid = Number(money.paid ?? 0)
+      const price = Number(nightPrice) > 0 ? Number(nightPrice) : null
+      const p = await extendStayPreview(name, co, price)
+      const paid = Number(p.paid ?? 0)
       const due = Math.max(0, Math.round((p.new_amount - paid) * 100) / 100)
       const msg =
         translate("Extend the stay to {v0}? New total {v1} (was {v2}), paid {v3}.", {
           v0: co, v1: inr(p.new_amount), v2: inr(p.current_amount), v3: inr(paid),
         }) +
+        (p.night_price
+          ? " " + translate("Extra nights: {v0} × {v1}.", { v0: String(p.extra_nights), v1: inr(p.night_price) })
+          : "") +
         (askPay && due >= 1
           ? " " + translate("The guest gets a payment link for {v0} on WhatsApp (and email if on file).", { v0: inr(due) })
           : "")
       if (!window.confirm(msg)) return
-      const r = await extendStay(name, co, p.needs_confirmation ? 1 : 0, askPay)
+      const r = await extendStay(name, co, p.needs_confirmation ? 1 : 0, askPay, price)
+      setNightPriceDirty(false)
       const req = r.request
       setExtendNote(
         translate("Extended to {v0}.", { v0: r.check_out_date }) + " " +
@@ -485,6 +514,18 @@ export default function ReservationDetail({
           </div>
           {extending && d.actions.can_amend && (
             <div className="mt-3 space-y-2">
+              <label className="block">
+                <span className="text-xs text-zinc-400">{translate("Price per extra night")}</span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={1}
+                  value={nightPrice}
+                  onChange={(e) => { setNightPrice(e.target.value); setNightPriceDirty(true) }}
+                  className="mt-0.5 w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm"
+                />
+                {nightPriceHint && <span className="mt-0.5 block text-xs text-zinc-400">{nightPriceHint}</span>}
+              </label>
               <label className="flex items-center gap-2 text-sm text-zinc-700">
                 <input type="checkbox" checked={askPay} onChange={(e) => setAskPay(e.target.checked)} />
                 {translate("Send the guest a payment request")}

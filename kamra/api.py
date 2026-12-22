@@ -6914,10 +6914,73 @@ def stay_paid(reservation: str) -> float:
 	return round(flt(frappe.db.get_value("Reservation", reservation, "advance_paid")), 2)
 
 
+def extension_night_price(doc) -> float:
+	"""The price a desk-priced stay charges for an extra night: the typed
+	price of its last typed night. 0 for a stay priced by the engine (its
+	extra nights take the rate card unless the desk types a price)."""
+	rows = doc.hand_set_prices() if hasattr(doc, "hand_set_prices") else []
+	return flt(rows[-1]["price"]) if rows else 0.0
+
+
+def _type_extra_nights(doc, new_out, night_price) -> float:
+	"""Give every night between the current check-out and `new_out` the
+	typed price `night_price` (all-in, like a price typed at booking), or -
+	none given - the stay's own typed price when it was priced by hand.
+	Returns the price used (0 = the engine prices the extra nights)."""
+	price = flt(night_price) or extension_night_price(doc)
+	if price <= 0:
+		return 0.0
+	day, end = getdate(doc.check_out_date), getdate(new_out)
+	typed = {str(getdate(r.stay_date)) for r in doc.get("night_rates") or []
+	         if flt(r.get("hand_price")) > 0}
+	while day < end:
+		if str(day) not in typed:
+			doc.append("night_rates", {"stay_date": str(day), "hand_price": price})
+		else:
+			for r in doc.night_rates:
+				if str(getdate(r.stay_date)) == str(day):
+					r.hand_price = price
+		day = add_days(day, 1)
+	doc.auto_price = 0
+	return price
+
+
+@frappe.whitelist()
+@require_roles("Front Desk", "Kamra Agent")
+def extend_stay_preview(reservation: str, check_out_date: str,
+                        night_price: float | None = None) -> dict:
+	"""What extending to `check_out_date` costs, before anything changes.
+	`night_price` is the all-in price per extra night the desk typed; left
+	out, a stay priced by hand keeps its own typed price and any other stay
+	takes the rate card. Returns the totals, what is paid and due, and
+	`suggested_price` - what to show in the price box."""
+	doc = frappe.get_doc("Reservation", reservation)
+	assert_property_access(doc.property)
+	new_out = getdate(check_out_date)
+	old_out = getdate(doc.check_out_date)
+	if new_out <= old_out:
+		frappe.throw(_("Pick a check-out after {0} to extend the stay.").format(
+			formatdate(old_out, "d MMM")))
+	extra = frappe.utils.date_diff(new_out, old_out)
+	current = float(doc.amount_after_tax or 0)
+	own = extension_night_price(doc)
+	used = _type_extra_nights(doc, new_out, night_price)
+	p = _reprice_preview(doc, check_out_date=str(new_out))
+	paid = stay_paid(doc.name)
+	new = float(p.get("new_amount") or current)
+	suggested = own or (round((new - current) / extra) if extra and not used else used)
+	return {**p, "extra_nights": extra, "paid": paid,
+	        "due": max(0.0, round(new - paid, 2)),
+	        "night_price": used or None,
+	        "suggested_price": suggested or None,
+	        "priced_by_hand": bool(own)}
+
+
 @frappe.whitelist(methods=["POST"])
 @require_roles("Front Desk", "Kamra Agent")
 def extend_stay(reservation: str, check_out_date: str, confirm_price: int = 0,
-                request_payment: int = 1, amount: float | None = None) -> dict:
+                request_payment: int = 1, amount: float | None = None,
+                night_price: float | None = None) -> dict:
 	"""Extend a stay to a later check-out and, by default, ask the guest to
 	pay what the stay now owes (the new total less what was paid).
 
@@ -6927,7 +6990,9 @@ def extend_stay(reservation: str, check_out_date: str, confirm_price: int = 0,
 	The payment request goes to every `kamra_stay_extended` hook
 	(fn(reservation_doc, amount, previous_check_out) -> dict) - the tenant
 	app sends it to the guest; with no hook, a payment link for the amount
-	is returned for the desk to send. `amount` overrides what is asked."""
+	is returned for the desk to send. `amount` overrides what is asked.
+	`night_price`: the all-in price of each extra night (see
+	extend_stay_preview); a stay priced by hand keeps its typed price."""
 	doc = frappe.get_doc("Reservation", reservation)
 	assert_property_access(doc.property)
 	if doc.status not in ("Confirmed", "Checked In"):
@@ -6938,8 +7003,12 @@ def extend_stay(reservation: str, check_out_date: str, confirm_price: int = 0,
 		frappe.throw(_("Pick a check-out after {0} to extend the stay.").format(
 			formatdate(old_out, "d MMM")))
 	old_amount = float(doc.amount_after_tax or 0)
+	# the extra nights at the price the desk typed, or the stay's own typed
+	# price (a stay priced by hand no longer drops to the rate card)
+	used = _type_extra_nights(doc, new_out, night_price)
 	_amend_dates(doc, str(doc.check_in_date), str(new_out), confirm_price,
-	             note=f"extended from {old_out}")
+	             note=f"extended from {old_out}"
+	                  + (f" at {used:,.2f} a night" if used else ""))
 	doc.reload()
 	total = float(doc.amount_after_tax or 0)
 	paid = stay_paid(doc.name)

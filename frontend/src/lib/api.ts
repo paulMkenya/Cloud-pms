@@ -2133,12 +2133,37 @@ export const extendStay = (
   check_out_date: string,
   confirm_price: number,
   request_payment: boolean,
+  night_price?: number | null,
 ) =>
   call<ExtendStayResult>("kamra.api.extend_stay", {
     reservation,
     check_out_date,
     confirm_price,
     request_payment: request_payment ? 1 : 0,
+    ...(night_price && night_price > 0 ? { night_price } : {}),
+  })
+
+/** What an extension costs before anything changes. `night_price` is the
+ * all-in price per extra night the desk typed; `suggested_price` is what to
+ * show in the price box (the stay's own typed price, or the rate card). */
+export interface ExtendStayPreview extends RepricePreview {
+  extra_nights: number
+  paid: number
+  due: number
+  night_price: number | null
+  suggested_price: number | null
+  priced_by_hand: boolean
+}
+
+export const extendStayPreview = (
+  reservation: string,
+  check_out_date: string,
+  night_price?: number | null,
+) =>
+  call<ExtendStayPreview>("kamra.api.extend_stay_preview", {
+    reservation,
+    check_out_date,
+    ...(night_price && night_price > 0 ? { night_price } : {}),
   })
 
 export const setLateArrival = (reservation: string, late_arrival: boolean, eta?: string) =>

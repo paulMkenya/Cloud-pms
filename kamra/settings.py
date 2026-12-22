@@ -890,6 +890,14 @@ def save_settings(property: str, module: str, changes) -> dict:
 	for key, val in clean.items():
 		by_store.setdefault(SETTINGS[key][1].store, {})[key] = val
 
+	renamed_to = None
+	new_name = ((by_store.get(P) or {}).pop("property_name", None) or "").strip()
+	if new_name and new_name != property:
+		# the name IS the record's key (autoname field:property_name) and
+		# Frappe puts the field back to the key on every save, so a changed
+		# name used to vanish silently. Rename the record instead.
+		renamed_to = rename_property(property, new_name)
+		property = renamed_to
 	if by_store.get(P):
 		doc = frappe.get_doc("Property", property)
 		doc.update(by_store[P])
@@ -916,7 +924,40 @@ def save_settings(property: str, module: str, changes) -> dict:
 		           after_snapshot=changed)
 	if "country" in changed or "currency" in changed:
 		frappe.clear_cache()
-	return {"ok": True, "values": after_all, "changed": list(changed)}
+	out = {"ok": True, "values": after_all, "changed": list(changed)}
+	if renamed_to:
+		out["renamed_to"] = renamed_to
+	return out
+
+
+def rename_property(old: str, new: str) -> str:
+	"""Rename a property everywhere: frappe.rename_doc moves every Link to
+	it (bookings, folios, settings, rooms, ...); `kamra_property_renamed`
+	hooks (fn(old, new)) then fix what a tenant app keeps as plain text
+	(site defaults, site_config keys, accounting cost centres)."""
+	new = (new or "").strip()
+	if not new:
+		frappe.throw(_("The property name can't be empty."))
+	if len(new) > 140:
+		frappe.throw(_("The property name is too long (140 characters at most)."))
+	if frappe.db.exists("Property", new):
+		frappe.throw(_("A property called {0} already exists.").format(new))
+	from frappe.model.rename_doc import rename_doc
+	done = rename_doc("Property", old, new, force=False, merge=False,
+	                  ignore_permissions=True, show_alert=False)
+	for path in frappe.get_hooks("kamra_property_renamed") or []:
+		try:
+			frappe.get_attr(path)(old, done)
+		except Exception:
+			frappe.log_error(frappe.get_traceback(), f"kamra_property_renamed {old} -> {done}")
+	clear_cache(old)
+	clear_cache(done)
+	frappe.clear_cache()
+	from kamra.savings import log_action
+	log_action("settings_changed", "Property", done, property=done,
+	           rationale=f"Property renamed: {old} -> {done}",
+	           before_snapshot={"property_name": old}, after_snapshot={"property_name": done})
+	return done
 
 
 @frappe.whitelist(methods=["POST"])

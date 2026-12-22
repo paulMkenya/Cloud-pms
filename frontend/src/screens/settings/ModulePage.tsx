@@ -7,6 +7,7 @@ import { Card } from "../../components/ui/card"
 import { useT, t as translate, useUILanguage } from "../../lib/i18n"
 import { cur } from "../../lib/money"
 import { serverError } from "../../lib/resource"
+import { setCurrentProperty } from "../../lib/api"
 import { cn } from "../../lib/utils"
 import { saveSettings, type SettingSpec, type SettingsModule } from "./api"
 
@@ -251,6 +252,13 @@ export function ModulePage({
         module.id,
         Object.fromEntries(changed.map((k) => [k, draft[k]])),
       )
+      if (res.renamed_to) {
+        // the property's name is its key: switch to the renamed property and
+        // reload so every screen and list picks up the new name
+        setCurrentProperty(res.renamed_to)
+        window.location.reload()
+        return
+      }
       onSaved(res.values)
       setDraft({})
       setMsg({ ok: true, text: t("Saved") })

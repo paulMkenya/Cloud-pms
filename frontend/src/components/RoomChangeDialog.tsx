@@ -23,6 +23,9 @@ interface MovableRoom {
   free: boolean
   same_type: boolean
   current: boolean
+  /** a room of another whole-house property (the guest takes another apartment) */
+  other_property?: boolean
+  property?: string
 }
 
 interface Preview {
@@ -34,6 +37,8 @@ interface Preview {
   auto_price: boolean
   in_house: boolean
   can_set_rate: boolean
+  /** the property the booking moves to, when it is another house */
+  other_property?: string | null
 }
 
 /** What the guest pays after the move: the new room's rate, what they pay
@@ -63,7 +68,7 @@ export default function RoomChangeDialog(props: {
 }) {
   const { t } = useT()
   const [rooms, setRooms] = useState<MovableRoom[] | null>(null)
-  const [scope, setScope] = useState<"same" | "all">("same")
+  const [scope, setScope] = useState<"same" | "all" | "other">("same")
   const [q, setQ] = useState("")
   const [pick, setPick] = useState<MovableRoom | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -81,7 +86,8 @@ export default function RoomChangeDialog(props: {
         setRooms(list)
         const want = props.initialRoom && list.find((r) => r.name === props.initialRoom)
         if (!want || want.current) return
-        if (!want.same_type) setScope("all")
+        if (want.other_property) setScope("other")
+        else if (!want.same_type) setScope("all")
         if (want.free) setPick(want)
         else setError(t("Room {room} is booked for these dates.", { room: want.room_number }))
       })
@@ -121,7 +127,9 @@ export default function RoomChangeDialog(props: {
     const list = (rooms ?? []).filter(
       (r) =>
         !r.current &&
-        (scope === "all" || r.same_type) &&
+        (scope === "other"
+          ? !!r.other_property
+          : !r.other_property && (scope === "all" || r.same_type)) &&
         (!q.trim() || r.room_number.toLowerCase().includes(q.trim().toLowerCase())),
     )
     // free and clean first - the room the desk most likely wants
@@ -163,7 +171,8 @@ export default function RoomChangeDialog(props: {
     }
   }
 
-  const freeCount = (rooms ?? []).filter((r) => r.free && !r.current).length
+  const freeCount = (rooms ?? []).filter((r) => r.free && !r.current && !r.other_property).length
+  const hasOtherHouses = (rooms ?? []).some((r) => r.other_property)
   const currentType = (rooms ?? []).find((r) => r.current)?.room_type_name
 
   return (
@@ -193,8 +202,9 @@ export default function RoomChangeDialog(props: {
               [
                 ["same", t("Same type")],
                 ["all", t("All types (upgrade)")],
+                ["other", t("Another apartment")],
               ] as const
-            ).map(([k, label]) => (
+            ).filter(([k]) => k !== "other" || hasOtherHouses).map(([k, label]) => (
               <button
                 key={k}
                 type="button"
@@ -232,7 +242,9 @@ export default function RoomChangeDialog(props: {
             <p className="py-6 text-center text-sm text-zinc-400">
               {scope === "same"
                 ? t("No other room of this type - try All types.")
-                : t("No rooms match.")}
+                : scope === "other"
+                  ? t("No other apartment is free for these dates.")
+                  : t("No rooms match.")}
             </p>
           )}
           <div className="space-y-4">
@@ -276,6 +288,11 @@ export default function RoomChangeDialog(props: {
         </div>
 
         <footer className="space-y-3 border-t border-zinc-200 bg-zinc-50 px-5 py-4">
+          {pick && preview?.other_property && (
+            <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs text-sky-800">
+              {t("The booking moves to {property}: the guest, payments and bill go with it. Its price stays as shown below.", { property: preview.other_property })}
+            </p>
+          )}
           {pick && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
               <span className="font-medium text-zinc-900">

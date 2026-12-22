@@ -6468,8 +6468,8 @@ def move_reservation(reservation: str, new_room: str,
 	assert_property_access(doc.property)
 	if doc.status not in ("Confirmed", "Checked In"):
 		frappe.throw("Only active reservations can be moved.")
-	if frappe.db.get_value("Room", new_room, "property") != doc.property:
-		frappe.throw(_("Room {0} is not in this property.").format(new_room))
+	old_property = doc.property
+	_move_property(doc, new_room)
 	old_room = doc.room
 	old_type = doc.room_type
 	old_amount = float(doc.amount_after_tax or 0)
@@ -6481,6 +6481,12 @@ def move_reservation(reservation: str, new_room: str,
 		# keep what the guest pays: re-key the lock so the save keeps the rates
 		doc.rate_lock_key = doc.rate_lock_key_for(doc.quote_inputs())
 	doc.save()
+	if doc.property != old_property:
+		# the stay's open bills go with it: they close (and reach the
+		# books) under the house the guest actually stayed in
+		for f in frappe.get_all("Folio", filters={"reservation": doc.name,
+		                                         "status": ("!=", "Closed")}, pluck="name"):
+			frappe.db.set_value("Folio", f, "property", doc.property)
 	if doc.status == "Checked In" and old_room and old_room != new_room:
 		frappe.db.set_value("Room", old_room,
 		                    {"occupancy_status": "Vacant",
@@ -6488,6 +6494,8 @@ def move_reservation(reservation: str, new_room: str,
 		frappe.db.set_value("Room", new_room, "occupancy_status", "Occupied")
 	from kamra.savings import log_action
 	note = f"{old_room} → {new_room}"
+	if doc.property != old_property:
+		note = f"{old_property} → {doc.property}: " + note
 	if new_type and new_type != old_type:
 		note += f" · {old_type} → {new_type}"
 	if abs(float(doc.amount_after_tax or 0) - old_amount) >= 0.01:
@@ -6509,6 +6517,32 @@ def move_reservation(reservation: str, new_room: str,
 	log_action("room_move", "Reservation", doc.name, doc.property, rationale=note)
 	return {"ok": True, "room": doc.room, "room_type": doc.room_type,
 	        "amount_after_tax": float(doc.amount_after_tax or 0)}
+
+
+def _moves_between_houses(res) -> bool:
+	"""A booking at a property sold as one house (kv whole_house_lockout)
+	may move to another such house - "the guest takes the other
+	apartment". Group bookings stay where their group is."""
+	from kamra.kamra.doctype.reservation.reservation import is_whole_house
+	return (res.status in ("Confirmed", "Checked In") and not res.get("group_booking")
+	        and is_whole_house(res.property))
+
+
+def _move_property(res, new_room: str) -> None:
+	"""Point `res` at the property of `new_room` when that is another house
+	it may move to; refuse any other cross-property move. Leaves the doc
+	holding the new property for the price preview / save that follows."""
+	target = frappe.db.get_value("Room", new_room, "property")
+	if not target:
+		frappe.throw(_("Room {0} was not found.").format(new_room))
+	if target == res.property:
+		return
+	from kamra.kamra.doctype.reservation.reservation import is_whole_house
+	if not (_moves_between_houses(res) and is_whole_house(target)):
+		frappe.throw(_("Room {0} is not in this property.").format(new_room))
+	from kamra.crs import assert_property_access
+	assert_property_access(target)
+	res.property = target
 
 
 def _can_set_rate() -> bool:
@@ -6750,10 +6784,13 @@ def room_move_preview(reservation: str, new_room: str,
 	res = frappe.get_doc("Reservation", reservation)
 	from kamra.crs import assert_property_access
 	assert_property_access(res.property)
+	old_property = res.property
+	_move_property(res, new_room)
 	new_type = frappe.db.get_value("Room", new_room, "room_type")
 	same_type = new_type == res.room_type
 	pv = _move_price(res, new_type, rate_mode, agreed_rate)
 	return {
+		"other_property": res.property if res.property != old_property else None,
 		"same_type": same_type,
 		"new_room_type": new_type,
 		"new_room_type_name": frappe.db.get_value(
@@ -6813,6 +6850,36 @@ def movable_rooms(reservation: str, check_in_date: str | None = None,
 	# current type first, then the rest - so a same-type swap is the default and
 	# upgrades/downgrades follow
 	out.sort(key=lambda r: (not r["same_type"], r["room_type_name"], r["room_number"]))
+	if _moves_between_houses(res):
+		out += _other_house_rooms(res, ci, co)
+	return out
+
+
+def _other_house_rooms(res, ci, co) -> list[dict]:
+	"""Rooms of the other whole-house properties the user may work with, for
+	a guest who takes another apartment - listed after this property's own,
+	grouped under the house's name, free when the whole house is."""
+	from kamra.crs import permitted_properties
+	from kamra.kamra.doctype.reservation.reservation import is_whole_house
+	out = []
+	for prop in sorted(permitted_properties()):
+		if prop == res.property or not is_whole_house(prop):
+			continue
+		label = frappe.db.get_value("Property", prop, "property_name") or prop
+		rooms = frappe.get_all(
+			"Room", filters={"property": prop},
+			fields=["name", "room_number", "room_type", "floor", "housekeeping_status"],
+			order_by="room_number")
+		free = set()
+		for rt in {r.room_type for r in rooms}:
+			free |= {r.name for r in _available_rooms_raw(prop, rt, ci, co)}
+		if getdate(ci) <= getdate(nowdate()):
+			free -= in_house_rooms(prop)
+		out += [{"name": r.name, "room_number": r.room_number, "room_type": r.room_type,
+		         "floor": r.floor, "housekeeping_status": r.housekeeping_status,
+		         "current": False, "room_type_name": label, "free": r.name in free,
+		         "same_type": False, "property": prop, "other_property": True}
+		        for r in rooms]
 	return out
 
 

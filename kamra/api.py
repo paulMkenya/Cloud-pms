@@ -4086,15 +4086,16 @@ def _stay_balances(names: list) -> dict:
 		fields=["name", "status", "amount_after_tax", "advance_paid",
 		        "check_out_date"])}
 	folios = _guest_folio_sums(names)
-	# A guest due out has nights the night audit has not posted yet;
+	# A guest in the house has nights the night audit has not posted yet;
 	# check-out posts them before it counts what is owed, so the board does
-	# the same (and throws the postings away) rather than show a balance
-	# that check-out then refuses.
-	today = getdate(nowdate())
-	due_out = [n for n, r in resv.items() if r.status == "Checked In"
-	           and r.check_out_date and getdate(r.check_out_date) <= today]
-	if due_out:
-		folios.update(_checkout_projection(due_out))
+	# the same (and throws the postings away): the bill is the whole stay,
+	# not the nights so far. Before, only guests due out were projected, and
+	# a guest who paid the whole stay showed a large credit (RES-2026-00251:
+	# total 5,714, paid 80,000, balance -74,286).
+	in_house = [n for n, r in resv.items() if r.status == "Checked In"
+	            and r.check_out_date]
+	if in_house:
+		folios.update(_checkout_projection(in_house))
 	out = {}
 	for name, res in resv.items():
 		folio = folios.get(name)
@@ -6989,6 +6990,25 @@ def extension_night_price(doc) -> float:
 	return flt(rows[-1]["price"]) if rows else 0.0
 
 
+def _pin_current_nights(doc):
+	"""Typed extra nights make the stay one priced night by night, and the
+	re-quote that follows prices every night without a typed price from the
+	rate card. So first give each night already in the stay its price as it
+	stands (its locked rate as the guest is shown it): those nights - and
+	what the guest agreed to pay for them - stay as they were, and the
+	extension adds exactly the typed price per extra night. Before, a stay
+	priced as a whole (an OTA total, a desk amount) dropped its nights still
+	to come to the card: RES-2026-00218's 3,937.50 nights went to 3,500 and
+	the guest was asked 16,188 instead of 5 x 3,500."""
+	from kamra.pricing import room_displayed_rate
+	first, last = getdate(doc.check_in_date), getdate(doc.check_out_date)
+	for r in doc.get("night_rates") or []:
+		day = getdate(r.stay_date)
+		if first <= day < last and flt(r.get("hand_price")) <= 0 and flt(r.get("rate")) > 0:
+			# a typed price has at most 2 decimals (normalize_night_prices)
+			r.hand_price = round(float(room_displayed_rate(doc.property, r.rate, r.get("gst_rate") or 0)), 2)
+
+
 def _type_extra_nights(doc, new_out, night_price) -> float:
 	"""Give every night between the current check-out and `new_out` the
 	typed price `night_price` (all-in, like a price typed at booking), or -
@@ -6997,6 +7017,7 @@ def _type_extra_nights(doc, new_out, night_price) -> float:
 	price = flt(night_price) or extension_night_price(doc)
 	if price <= 0:
 		return 0.0
+	_pin_current_nights(doc)
 	day, end = getdate(doc.check_out_date), getdate(new_out)
 	typed = {str(getdate(r.stay_date)) for r in doc.get("night_rates") or []
 	         if flt(r.get("hand_price")) > 0}

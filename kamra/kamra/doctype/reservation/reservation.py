@@ -884,6 +884,8 @@ class Reservation(Document):
 		levy_pct = flt(prop.get("room_levy_percent")) / 100
 		levy_taxed = cint(prop.get("room_levy_taxable")
 		                  if prop.get("room_levy_taxable") is not None else 1)
+		from kamra.pricing import levy_digits
+		levy_places = levy_digits(self.property)
 		# the reversal is the exact charged rate; the replacement and the
 		# credit have to use the same decimals or the difference comes back
 		money = f",.{digits}f"
@@ -902,18 +904,43 @@ class Reservation(Document):
 			new, new_gst = flt(row["rate"]), flt(row["gst_rate"])
 			base, gst = c["base"], c["gst_rate"]
 			changed = abs(new - base) >= 0.01 or (correct and abs(new_gst - gst) >= 0.01)
+			# the night's levy as it should stand at the new rate (posted the way
+			# folio._post_room_levy posts it); a correction puts it right too
+			levy_want = round(new * levy_pct, levy_places) if levy_pct else 0.0
+			levy_wrong = bool(correct and not b and levy_pct
+			                  and abs(levy_want - flt(c["levy_base"])) >= 0.01)
 			action = "kept" if changed else "same"
 			if b:
 				pass  # never corrected or credited: nothing of it is on a folio
-			elif changed and correct:
-				out["lines"] += [
-					{"night": night, "folio": c["folio"], "amount": -base,
-					 "gst_rate": gst,
-					 "description": f"Rate correction: night of {night} reversed at {base:{money}}"},
-					{"night": night, "folio": c["folio"], "amount": round(new, digits),
-					 "gst_rate": new_gst,
-					 "description": f"Rate correction: night of {night} at {new:{money}}"},
-				]
+			elif (changed or levy_wrong) and correct:
+				if changed:
+					out["lines"] += [
+						{"night": night, "folio": c["folio"], "amount": -base,
+						 "gst_rate": gst,
+						 "description": f"Rate correction: night of {night} reversed at {base:{money}}"},
+						{"night": night, "folio": c["folio"], "amount": round(new, digits),
+						 "gst_rate": new_gst,
+						 "description": f"Rate correction: night of {night} at {new:{money}}"},
+					]
+				if levy_wrong:
+					# the levy is a % of the room rate: corrected with it, as its
+					# own Room Levy lines carrying the night (stay_date), so the
+					# levy account and the night's levy both come out right.
+					# Before, the levy stayed at the old rate (RES-2026-00218: 8.58 short)
+					old_levy = flt(c["levy_base"])
+					old_levy_gst = (flt(c["levy_tax"]) / old_levy * 100) if old_levy else 0.0
+					levy_gst = new_gst if levy_taxed else 0.0
+					if old_levy:
+						out["lines"].append(
+							{"night": night, "folio": c["folio"], "amount": -old_levy,
+							 "gst_rate": round(old_levy_gst, 2), "charge_type": "Room Levy",
+							 "description": f"Levy correction: night of {night} reversed at {old_levy:,.2f}"})
+					out["lines"].append(
+						{"night": night, "folio": c["folio"], "amount": levy_want,
+						 "gst_rate": levy_gst, "charge_type": "Room Levy",
+						 "description": f"Levy correction: night of {night} at {levy_want:,.2f}"})
+					c = dict(c, levy_base=levy_want,
+					         levy_tax=levy_want * levy_gst / 100)
 				base, gst, action = new, new_gst, "corrected"
 			elif changed and policy == "Credit the difference" and new < base:
 				out["lines"].append(

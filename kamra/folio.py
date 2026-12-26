@@ -349,6 +349,9 @@ def _charge_posted(reservation_name: str, charge_type: str, date: str) -> bool:
 		JOIN `tabFolio` f ON fc.parent = f.name
 		WHERE fc.charge_type = %(ct)s AND fc.posting_date = %(date)s
 		  AND fc.auto_posted = 1 AND """ + NOT_VOIDED + """
+		  -- a correction line names the night it corrects (stay_date): it is
+		  -- not the posting of the date it was made on
+		  AND fc.stay_date IS NULL
 		  AND (fc.reservation = %(res)s
 		       OR (IFNULL(fc.reservation, '') = '' AND f.reservation = %(res)s))
 		LIMIT 1
@@ -654,7 +657,9 @@ def charged_nights(reservation_name: str, digits: int = 2) -> dict:
 	levy_tax, folio}} - folio is where the night's room line went."""
 	rows = frappe.db.sql(
 		"""
-		SELECT IF(fc.charge_type = %(adj)s, fc.stay_date, fc.posting_date) AS night,
+		SELECT IF(fc.charge_type = %(adj)s
+		          OR (fc.charge_type = 'Room Levy' AND fc.stay_date IS NOT NULL),
+		          fc.stay_date, fc.posting_date) AS night,
 		       fc.charge_type, fc.amount, fc.gst_rate, fc.parent
 		FROM `tabFolio Charge` fc
 		JOIN `tabFolio` f ON fc.parent = f.name
@@ -702,7 +707,8 @@ def post_rate_lines(reservation, lines: list) -> None:
 		folios[name].append("charges", {
 			"posting_date": day,
 			"stay_date": line["night"],
-			"charge_type": RATE_ADJUSTMENT,
+			# a levy correction is a Room Levy line (books to the levy account)
+			"charge_type": line.get("charge_type") or RATE_ADJUSTMENT,
 			"reservation": reservation.name,
 			"description": line["description"],
 			"qty": 1,

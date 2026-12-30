@@ -733,9 +733,35 @@ class Reservation(Document):
 		# restrictions are checked in validate_minimum_nights, which knows
 		# whether the stay changed and whether it came from a channel
 		return quote(**self.quote_inputs(),
+		             typed_wins=self.typed_prices_win(),
+		             kept_discount=flt(self.get("discount_amount")),
 		             check_voucher_limits=check_voucher_limits,
 		             check_restrictions=False,
 		             exclude_reservation=None if self.is_new() else self.name)
+
+	def typed_prices_win(self) -> bool:
+		"""Whether the typed nights of this stay stand beside an agreed rate,
+		a rate plan, a voucher, a long-stay discount or a holiday package.
+
+		At booking the two are refused together: the desk has to choose. On a
+		stay already on the books the choice was made - the desk typed a
+		price for extra nights - so nothing it was sold with may block it.
+		Attaching a voucher, plan or agreed rate to such a stay is a new
+		choice and is still refused (a group's block rate is synced, not
+		attached)."""
+		if self.is_new() or not self.hand_set_prices():
+			return False
+		old = frappe.db.get_value("Reservation", self.name,
+		                          ["voucher", "rate_plan", "agreed_rate"], as_dict=True)
+		if not old:
+			return False
+		if (self.voucher or None) not in (None, old.voucher or None):
+			return False
+		if (self.rate_plan or None) not in (None, old.rate_plan or None):
+			return False
+		agreed = flt(self.get("agreed_rate"))
+		return bool(self.get("group_booking") or agreed <= 0
+		            or abs(agreed - flt(old.agreed_rate)) < 0.01)
 
 	def apply_pricing(self):
 		"""Price the booking from the engine while auto_price is on, and lock

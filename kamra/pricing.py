@@ -901,7 +901,13 @@ def quote(
 	check_out_time: str | None = None,
 	night_prices=None,
 	check_restrictions: bool = True,
+	typed_wins: bool = False,
+	kept_discount: float = 0,
 ) -> dict:
+	# typed_wins: a stay on the books extended at a typed price
+	# (Reservation.typed_prices_win). Typed nights keep their price; any other
+	# night takes the agreed rate or the card; a voucher keeps the amount it
+	# already took off (kept_discount - the folio has posted it).
 	# a stay for a company is priced on the plan the company negotiated,
 	# unless the caller named a plan of its own
 	company_plan = False
@@ -959,7 +965,11 @@ def quote(
 	# price is refused rather than quietly dropped or stacked on the typed
 	# figure: the guest was told that exact price.
 	typed = normalize_night_prices(night_prices, check_in_date, check_out_date)
-	if typed:
+	typed_wins = bool(typed_wins and typed)
+	if typed_wins:
+		los = pkg = None
+		los_pct = Decimal(0)
+	elif typed:
 		refused = (
 			(voucher_code, _("a voucher")),
 			(rate_plan and not company_plan, _("a rate plan")),
@@ -1166,7 +1176,7 @@ def quote(
 	else:
 		rate_plan_applied = False
 
-	if rate_plan and not agreed_rate and not rate_plan_applied:
+	if rate_plan and not agreed_rate and not rate_plan_applied and not typed_wins:
 		old_room_total = room_total
 		room_total = max(apply_rate_plan(rate_plan, room_total), los_floor)
 		if old_room_total:
@@ -1196,7 +1206,9 @@ def quote(
 		v = validate_voucher(property, voucher_code, max(nights, 1),
 		                     check_limits=check_voucher_limits)
 		voucher_name = v.name
-		if v.discount_type == "Percent":
+		if typed_wins:
+			discount = min(_dec(kept_discount), subtotal)
+		elif v.discount_type == "Percent":
 			discount = subtotal * _dec(v.value) / Decimal(100)
 		else:
 			discount = min(_dec(v.value), subtotal)

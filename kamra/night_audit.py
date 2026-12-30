@@ -277,7 +277,7 @@ def auto_extend_departures(property: str, bd: str) -> list[dict]:
 	if not cint(_setting(property, "na_auto_extend")):
 		return []
 	from frappe.utils import add_days
-	from kamra.api import _amend_dates
+	from kamra.api import _amend_dates, _type_extra_nights
 	out = []
 	for name in frappe.get_all(
 		"Reservation", filters={"property": property, "status": "Checked In",
@@ -289,6 +289,8 @@ def auto_extend_departures(property: str, bd: str) -> list[dict]:
 			# the audit is already role-gated; the night auditor may not
 			# have write on Reservation
 			doc.flags.ignore_permissions = True
+			# a stay a person priced carries its price on (never a free night)
+			_type_extra_nights(doc, add_days(bd, 1), None)
 			_amend_dates(doc, str(doc.check_in_date), add_days(bd, 1),
 			             confirm_price=1, note="Extended one night by night audit")
 			out.append({"reservation": name, "guest": doc.guest_name,

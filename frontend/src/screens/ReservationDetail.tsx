@@ -317,7 +317,7 @@ export default function ReservationDetail({
           p.priced_by_hand
             ? translate("The price typed for this stay. Change it if the guest agreed another price.")
             : p.agreed_price
-              ? translate("The price agreed for this stay. Type another price if the extra nights cost more or less.")
+              ? translate("What the guest pays per night now. Type another price if the extra nights cost more or less.")
               : translate("Rate card price. Type the price agreed with the guest to change it."),
         )
       })

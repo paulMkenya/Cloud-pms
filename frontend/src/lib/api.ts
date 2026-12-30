@@ -2153,6 +2153,7 @@ export interface ExtendStayPreview extends RepricePreview {
   night_price: number | null
   suggested_price: number | null
   priced_by_hand: boolean
+  agreed_price?: number | null
 }
 
 export const extendStayPreview = (

@@ -312,11 +312,13 @@ export default function ReservationDetail({
     extendStayPreview(name, co)
       .then((p) => {
         if (!live) return
-        setNightPrice(p.suggested_price ? String(Math.round(p.suggested_price)) : "")
+        setNightPrice(p.suggested_price ? String(Math.round(p.suggested_price * 100) / 100) : "")
         setNightPriceHint(
           p.priced_by_hand
             ? translate("The price typed for this stay. Change it if the guest agreed another price.")
-            : translate("Rate card price. Type the price agreed with the guest to change it."),
+            : p.agreed_price
+              ? translate("The price agreed for this stay. Type another price if the extra nights cost more or less.")
+              : translate("Rate card price. Type the price agreed with the guest to change it."),
         )
       })
       .catch(() => live && setNightPriceHint(null))
@@ -484,7 +486,7 @@ export default function ReservationDetail({
         {/* stay + dates (editable) */}
         <Card icon={<CalendarDays className="size-4" />} title={translate("Stay")}>
           <div className="grid grid-cols-2 gap-3">
-            <label className="block">
+            <label className="block min-w-0">
               <span className="text-xs text-zinc-400">{translate("Check-in")}</span>
               <input
                 type="date"
@@ -498,17 +500,17 @@ export default function ReservationDetail({
                 }
                 disabled={!d.actions.can_amend}
                 onChange={(e) => setCi(e.target.value)}
-                className="mt-0.5 w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm disabled:bg-zinc-50 disabled:text-zinc-400"
+                className="mt-0.5 block w-full min-w-0 appearance-none rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm disabled:bg-zinc-50 disabled:text-zinc-400"
               />
             </label>
-            <label className="block">
+            <label className="block min-w-0">
               <span className="text-xs text-zinc-400">{translate("Check-out")}</span>
               <input
                 type="date"
                 value={co}
                 disabled={!d.actions.can_amend}
                 onChange={(e) => setCo(e.target.value)}
-                className="mt-0.5 w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm disabled:bg-zinc-50 disabled:text-zinc-400"
+                className="mt-0.5 block w-full min-w-0 appearance-none rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm disabled:bg-zinc-50 disabled:text-zinc-400"
               />
             </label>
           </div>

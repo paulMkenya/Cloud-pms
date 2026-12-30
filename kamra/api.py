@@ -7013,11 +7013,23 @@ def _type_extra_nights(doc, new_out, night_price) -> float:
 	"""Give every night between the current check-out and `new_out` the
 	typed price `night_price` (all-in, like a price typed at booking), or -
 	none given - the stay's own typed price when it was priced by hand.
-	Returns the price used (0 = the engine prices the extra nights)."""
+	Returns the price used (0 = the engine prices the extra nights).
+
+	A stay sold at an agreed rate keeps it for the extra nights unless the
+	desk types another price. The quote refuses the two together, so the
+	nights already in the stay are pinned at what the guest agreed and the
+	stay goes on priced night by night: every extension of such a stay with
+	a price in the box was refused before (RES-2026-00259). A group's block
+	rate is the group's to change and is still refused."""
 	price = flt(night_price) or extension_night_price(doc)
+	agreed = 0.0 if doc.get("group_booking") else flt(doc.get("agreed_rate"))
+	if agreed > 0 and (price <= 0 or abs(price - agreed) < 0.01):
+		return agreed
 	if price <= 0:
 		return 0.0
 	_pin_current_nights(doc)
+	if agreed > 0:
+		doc.agreed_rate = 0
 	day, end = getdate(doc.check_out_date), getdate(new_out)
 	typed = {str(getdate(r.stay_date)) for r in doc.get("night_rates") or []
 	         if flt(r.get("hand_price")) > 0}
@@ -7052,16 +7064,17 @@ def extend_stay_preview(reservation: str, check_out_date: str,
 	extra = frappe.utils.date_diff(new_out, old_out)
 	current = float(doc.amount_after_tax or 0)
 	own = extension_night_price(doc)
+	agreed = 0.0 if own or doc.get("group_booking") else flt(doc.get("agreed_rate"))
 	used = _type_extra_nights(doc, new_out, night_price)
 	p = _reprice_preview(doc, check_out_date=str(new_out))
 	paid = stay_paid(doc.name)
 	new = float(p.get("new_amount") or current)
-	suggested = own or (round((new - current) / extra) if extra and not used else used)
+	suggested = own or agreed or (round((new - current) / extra) if extra and not used else used)
 	return {**p, "extra_nights": extra, "paid": paid,
 	        "due": max(0.0, round(new - paid, 2)),
 	        "night_price": used or None,
 	        "suggested_price": suggested or None,
-	        "priced_by_hand": bool(own)}
+	        "priced_by_hand": bool(own), "agreed_price": agreed or None}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -7093,10 +7106,13 @@ def extend_stay(reservation: str, check_out_date: str, confirm_price: int = 0,
 	old_amount = float(doc.amount_after_tax or 0)
 	# the extra nights at the price the desk typed, or the stay's own typed
 	# price (a stay priced by hand no longer drops to the rate card)
+	agreed = flt(doc.get("agreed_rate"))
 	used = _type_extra_nights(doc, new_out, night_price)
 	_amend_dates(doc, str(doc.check_in_date), str(new_out), confirm_price,
 	             note=f"extended from {old_out}"
-	                  + (f" at {used:,.2f} a night" if used else ""))
+	                  + (f" at {used:,.2f} a night" if used else "")
+	                  + (f"; earlier nights stay at the agreed {agreed:,.2f}"
+	                     if agreed and not flt(doc.get("agreed_rate")) else ""))
 	doc.reload()
 	total = float(doc.amount_after_tax or 0)
 	paid = stay_paid(doc.name)
